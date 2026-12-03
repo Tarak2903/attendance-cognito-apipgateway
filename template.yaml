@@ -70,7 +70,7 @@ Resources:
         CaseSensitive: false
       AutoVerifiedAttributes: [email]
       AdminCreateUserConfig:
-        AllowAdminCreateUserOnly: true
+        AllowAdminCreateUserOnly: false   # self-service sign-up (email-verified) via POST /auth/signup
       MfaConfiguration: "ON"
       EnabledMfas: [SOFTWARE_TOKEN_MFA]
       Policies:
@@ -313,6 +313,32 @@ Resources:
                       method.response.header.Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
                       method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
                       method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+          /auth/signup:
+            post:
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AuthSignupFunction.Arn}/invocations
+            options:
+              responses:
+                "200":
+                  description: CORS preflight
+                  headers:
+                    Access-Control-Allow-Origin: {type: string}
+                    Access-Control-Allow-Headers: {type: string}
+                    Access-Control-Allow-Methods: {type: string}
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: '{"statusCode": 200}'
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
           /auth/logout:
             post:
               security:
@@ -485,6 +511,23 @@ Resources:
       Environment:
         Variables:
           CLIENT_ID: !Ref UserPoolClient
+
+  AuthSignupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-auth-signup
+      Handler: auth_signup.app.handler
+      Environment:
+        Variables:
+          CLIENT_ID: !Ref UserPoolClient
+
+  AuthSignupFunctionApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthSignupFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${AuthApi}/*/POST/auth/signup
 
   AuthLogoutFunction:
     Type: AWS::Serverless::Function
