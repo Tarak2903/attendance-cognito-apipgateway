@@ -181,7 +181,6 @@ Resources:
           ThrottlingBurstLimit: 20
           ThrottlingRateLimit: 10
       Auth:
-        DefaultAuthorizer: NONE
         Authorizers:
           JwtAuthorizer:
             FunctionArn: !GetAtt AuthorizerFunction.Arn
