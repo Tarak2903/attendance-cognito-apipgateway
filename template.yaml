@@ -195,6 +195,9 @@ Resources:
     Properties:
       Name: !Sub attendance-auth-${Env}
       StageName: !Ref Env
+      # SAM names the deployment after a hash of the *unresolved* template, so a change of only a
+      # parameter value (e.g. the teammate's Lambda ARNs) would never reach the stage.
+      AlwaysDeploy: true
       # Complete OpenAPI definition. (SAM does not merge Lambda events into an inline
       # DefinitionBody, so every route is declared here.)
       # /auth/*, /me      -> this repo's Lambdas
