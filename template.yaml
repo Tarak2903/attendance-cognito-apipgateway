@@ -1,0 +1,336 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Attendance system - authentication module (Cognito + API Gateway + Lambda + DynamoDB)
+
+Parameters:
+  Env:
+    Type: String
+    AllowedValues: [dev, prod]
+  SmtpUserParam:
+    Type: String
+    Description: SSM SecureString/String parameter name holding the Gmail address
+  SmtpPassParam:
+    Type: String
+    Description: SSM SecureString parameter name holding the Gmail app password
+  SenderName:
+    Type: String
+    Default: Attendance System
+  AllowedOrigin:
+    Type: String
+    Default: "'*'"
+    Description: CORS origin, already single-quoted (e.g. "'https://app.example.com'")
+
+Globals:
+  Function:
+    Runtime: python3.12
+    CodeUri: src/
+    Timeout: 10
+    MemorySize: 256
+    Architectures: [x86_64]
+    Environment:
+      Variables:
+        ENV: !Ref Env
+        TABLE_NAME: !Ref AuthTable
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
+
+Resources:
+  # ---------------------------------------------------------------- DynamoDB
+  AuthTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub attendance-auth-${Env}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # ---------------------------------------------------------------- Cognito
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub attendance-${Env}
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      MfaConfiguration: "ON"
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 7
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      LambdaConfig:
+        DefineAuthChallenge: !GetAtt DefineAuthChallengeFunction.Arn
+        CreateAuthChallenge: !GetAtt CreateAuthChallengeFunction.Arn
+        VerifyAuthChallengeResponse: !GetAtt VerifyAuthChallengeFunction.Arn
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub attendance-api-${Env}
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH   # password step -> native TOTP MFA (pool MFA is ON)
+        - ALLOW_CUSTOM_AUTH          # email OTP flow
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 1
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  # ---------------------------------------------------------------- Cognito triggers
+  DefineAuthChallengeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-define-auth
+      Handler: cognito_triggers.define.app.handler
+
+  CreateAuthChallengeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-create-auth
+      Handler: cognito_triggers.create.app.handler
+      Environment:
+        Variables:
+          SMTP_USER_PARAM: !Ref SmtpUserParam
+          SMTP_PASS_PARAM: !Ref SmtpPassParam
+          SENDER_NAME: !Ref SenderName
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthTable
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource:
+                - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SmtpUserParam}
+                - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SmtpPassParam}
+
+  VerifyAuthChallengeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-verify-auth
+      Handler: cognito_triggers.verify.app.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthTable
+
+  DefinePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref DefineAuthChallengeFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
+
+  CreatePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CreateAuthChallengeFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
+
+  VerifyPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref VerifyAuthChallengeFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
+
+  # ---------------------------------------------------------------- API Gateway
+  AuthApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub attendance-auth-${Env}
+      StageName: !Ref Env
+      Cors:
+        AllowOrigin: !Ref AllowedOrigin
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowMethods: "'GET,POST,OPTIONS'"
+      MethodSettings:
+        - HttpMethod: "*"
+          ResourcePath: "/*"
+          ThrottlingBurstLimit: 20
+          ThrottlingRateLimit: 10
+      Auth:
+        DefaultAuthorizer: NONE
+        Authorizers:
+          JwtAuthorizer:
+            FunctionArn: !GetAtt AuthorizerFunction.Arn
+            Identity:
+              Header: Authorization
+              ReauthorizeEvery: 300
+
+  AuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-authorizer
+      Handler: authorizer.app.handler
+      Environment:
+        Variables:
+          USER_POOL_ID: !Ref UserPool
+          CLIENT_ID: !Ref UserPoolClient
+
+  AuthorizerInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthorizerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${AuthApi}/authorizers/*
+
+  AuthLoginFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-auth-login
+      Handler: auth_login.app.handler
+      Environment:
+        Variables:
+          CLIENT_ID: !Ref UserPoolClient
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthTable
+      Events:
+        Login:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AuthApi
+            Path: /auth/login
+            Method: post
+
+  AuthChallengeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-auth-challenge
+      Handler: auth_challenge.app.handler
+      Timeout: 20
+      Environment:
+        Variables:
+          CLIENT_ID: !Ref UserPoolClient
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthTable
+      Events:
+        Challenge:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AuthApi
+            Path: /auth/challenge
+            Method: post
+
+  AuthTotpSetupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-auth-totp-setup
+      Handler: auth_totp_setup.app.handler
+      Environment:
+        Variables:
+          CLIENT_ID: !Ref UserPoolClient
+      Events:
+        TotpSetup:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AuthApi
+            Path: /auth/mfa/totp/setup
+            Method: post
+
+  AuthRefreshFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-auth-refresh
+      Handler: auth_refresh.app.handler
+      Environment:
+        Variables:
+          CLIENT_ID: !Ref UserPoolClient
+      Events:
+        Refresh:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AuthApi
+            Path: /auth/refresh
+            Method: post
+
+  AuthLogoutFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-auth-logout
+      Handler: auth_logout.app.handler
+      Events:
+        Logout:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AuthApi
+            Path: /auth/logout
+            Method: post
+            Auth:
+              Authorizer: JwtAuthorizer
+
+  MeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-me
+      Handler: me.app.handler
+      Events:
+        Me:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AuthApi
+            Path: /me
+            Method: get
+            Auth:
+              Authorizer: JwtAuthorizer
+
+  # Keep logs cheap: 14-day retention (log groups pre-created so retention applies)
+  DefineLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/attendance-${Env}-define-auth
+      RetentionInDays: 14
+  CreateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/attendance-${Env}-create-auth
+      RetentionInDays: 14
+  VerifyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/attendance-${Env}-verify-auth
+      RetentionInDays: 14
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${AuthApi}.execute-api.${AWS::Region}.amazonaws.com/${Env}
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  TableName:
+    Value: !Ref AuthTable

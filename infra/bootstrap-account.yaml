@@ -1,0 +1,80 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  One-time bootstrap, deploy ONCE PER AWS ACCOUNT (dev and prod) by hand:
+  GitHub OIDC provider (if missing) + a role GitHub Actions assumes to deploy the auth stack.
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Description: owner/repo, e.g. my-org/attendance-system
+  Env:
+    Type: String
+    AllowedValues: [dev, prod]
+  CreateOidcProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Set false if this account already has the token.actions.githubusercontent.com provider
+
+Conditions:
+  MakeProvider: !Equals [!Ref CreateOidcProvider, "true"]
+
+Resources:
+  GitHubOidc:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub attendance-github-deploy-${Env}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # Jobs using a GitHub Environment present this subject:
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepo}:environment:${Env}
+      Policies:
+        - PolicyName: deploy-attendance-auth
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudformation:*
+                  - s3:*
+                  - lambda:*
+                  - apigateway:*
+                  - cognito-idp:*
+                  - dynamodb:*
+                  - logs:*
+                  - ssm:GetParameter
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:PassRole
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:TagRole
+                  - iam:UntagRole
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/attendance-auth-*
+
+Outputs:
+  DeployRoleArn:
+    Description: Put this in GitHub Environment variable AWS_ROLE_ARN
+    Value: !GetAtt DeployRole.Arn

@@ -1,0 +1,31 @@
+version = 0.1
+
+# Deploy with:  sam build && sam deploy --config-env dev   (dev AWS account)
+#               sam build && sam deploy --config-env prod  (prod AWS account)
+# Credentials decide the account (AWS_PROFILE or GitHub OIDC role) - never put keys here.
+
+[dev.deploy.parameters]
+stack_name = "attendance-auth-dev"
+resolve_s3 = true
+region = "ap-south-1"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+fail_on_empty_changeset = false
+parameter_overrides = [
+  "Env=dev",
+  "SmtpUserParam=/attendance/dev/smtp/user",
+  "SmtpPassParam=/attendance/dev/smtp/pass",
+]
+
+[prod.deploy.parameters]
+stack_name = "attendance-auth-prod"
+resolve_s3 = true
+region = "ap-south-1"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+fail_on_empty_changeset = false
+parameter_overrides = [
+  "Env=prod",
+  "SmtpUserParam=/attendance/prod/smtp/user",
+  "SmtpPassParam=/attendance/prod/smtp/pass",
+]
