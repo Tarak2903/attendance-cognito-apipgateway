@@ -10,6 +10,11 @@ Parameters:
   Env:
     Type: String
     AllowedValues: [dev, prod]
+  GitHubImmutableRepoPrefix:
+    Type: String
+    Description: >
+      Newer GitHub repos send an immutable OIDC subject: repo:<owner>@<ownerId>/<repo>@<repoId>
+      (see `gh api repos/OWNER/REPO/actions/oidc/customization/sub`). Both forms are trusted.
   CreateOidcProvider:
     Type: String
     AllowedValues: ["true", "false"]
@@ -42,7 +47,9 @@ Resources:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 # Jobs using a GitHub Environment present this subject:
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepo}:environment:${Env}
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubRepo}:environment:${Env}
+                  - !Sub ${GitHubImmutableRepoPrefix}:environment:${Env}
       Policies:
         - PolicyName: deploy-attendance-auth
           PolicyDocument:
