@@ -26,8 +26,8 @@ Parameters:
     Description: Teammate's Lambda (cross-account) behind OPTIONS /attendance and /attendance/history
   AllowedOrigin:
     Type: String
-    Default: "'*'"
-    Description: CORS origin, already single-quoted (e.g. "'https://app.example.com'")
+    Default: "*"
+    Description: Exact UI origin for CORS (scheme+host, no trailing slash), e.g. http://bucket.s3-website.ap-south-1.amazonaws.com
 
 Globals:
   Function:
@@ -232,7 +232,7 @@ Resources:
                   default:
                     statusCode: "200"
                     responseParameters:
-                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
                       method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
                       method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
           /auth/challenge:
@@ -258,7 +258,7 @@ Resources:
                   default:
                     statusCode: "200"
                     responseParameters:
-                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
                       method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
                       method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
           /auth/mfa/totp/setup:
@@ -284,7 +284,7 @@ Resources:
                   default:
                     statusCode: "200"
                     responseParameters:
-                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
                       method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
                       method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
           /auth/refresh:
@@ -310,7 +310,7 @@ Resources:
                   default:
                     statusCode: "200"
                     responseParameters:
-                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
                       method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
                       method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
           /auth/logout:
@@ -338,7 +338,7 @@ Resources:
                   default:
                     statusCode: "200"
                     responseParameters:
-                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
                       method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
                       method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
           /me:
@@ -366,7 +366,7 @@ Resources:
                   default:
                     statusCode: "200"
                     responseParameters:
-                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
                       method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
                       method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
           /attendance:
@@ -405,12 +405,12 @@ Resources:
         DEFAULT_4XX:
           ResponseParameters:
             Headers:
-              Access-Control-Allow-Origin: !Ref AllowedOrigin
+              Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
               Access-Control-Allow-Headers: "'Content-Type,Authorization'"
         DEFAULT_5XX:
           ResponseParameters:
             Headers:
-              Access-Control-Allow-Origin: !Ref AllowedOrigin
+              Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
               Access-Control-Allow-Headers: "'Content-Type,Authorization'"
       MethodSettings:
         - HttpMethod: "*"
