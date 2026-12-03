@@ -8,13 +8,26 @@ from cognito_triggers.verify import app as verify
 from common import mailer, otp
 
 
+@pytest.fixture
+def table():
+    with mock_aws():
+        ddb = boto3.resource("dynamodb")
+        ddb.create_table(
+            TableName="attendance-auth-test",
+            KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        yield
+
+
 def define_event(session):
-    return {"request": {"session": session}, "response": {}}
+    return {"userName": "alice", "request": {"session": session}, "response": {}}
 
 
 def test_define_first_step_issues_challenge():
     r = define.handler(define_event([]), None)["response"]
-    assert r["challengeName"] == "CUSTOM_CHALLENGE" and not r["issueTokens"]
+    assert r["challengeName"] == "CUSTOM_CHALLENGE" and not r["issueTokens"] and not r["failAuthentication"]
 
 
 def test_define_success_issues_tokens():
@@ -41,19 +54,6 @@ def test_define_rejects_srp_and_unknown_user():
     assert define.handler(ev, None)["response"]["failAuthentication"] is True
 
 
-@pytest.fixture
-def table():
-    with mock_aws():
-        ddb = boto3.resource("dynamodb")
-        ddb.create_table(
-            TableName="attendance-auth-test",
-            KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        yield
-
-
 def create_event(session, login_id):
     return {
         "userName": "alice",
@@ -67,17 +67,9 @@ def create_event(session, login_id):
     }
 
 
-def test_create_requires_valid_login_ticket(table, monkeypatch):
-    sent = []
-    monkeypatch.setattr(mailer, "send_otp", lambda to, code: sent.append((to, code)))
-    with pytest.raises(Exception, match="INVALID_LOGIN"):
-        create.handler(create_event([], "forged"), None)
-    assert sent == []
-
-
 def test_create_sends_otp_once_and_verify_accepts_it(table, monkeypatch):
     sent = []
-    monkeypatch.setattr(mailer, "send_otp", lambda to, code: sent.append((to, code)))
+    monkeypatch.setattr(mailer, "send_otp_async", lambda to, code: sent.append((to, code)))
     lid = otp.create_login_ticket("alice")
 
     out = create.handler(create_event([], lid), None)
@@ -95,5 +87,20 @@ def test_create_sends_otp_once_and_verify_accepts_it(table, monkeypatch):
 
 def test_verify_rejects_wrong_code(table):
     otp.issue_otp("alice")
-    ev = {"userName": "alice", "request": {"challengeAnswer": "abcdef"}, "response": {}}
+    lid = otp.create_login_ticket("alice")
+    ev = {"userName": "alice", "request": {"challengeAnswer": "abcdef", "clientMetadata": {"loginId": lid}}, "response": {}}
+    assert verify.handler(ev, None)["response"]["answerCorrect"] is False
+
+
+def test_verify_requires_password_ticket_even_with_correct_otp(table):
+    code = otp.issue_otp("alice")
+    for lid in (None, "forged"):
+        ev = {"userName": "alice", "request": {"challengeAnswer": code, "clientMetadata": {"loginId": lid} if lid else {}}, "response": {}}
+        assert verify.handler(ev, None)["response"]["answerCorrect"] is False
+
+
+def test_verify_ticket_must_belong_to_user(table):
+    code = otp.issue_otp("alice")
+    lid = otp.create_login_ticket("bob")
+    ev = {"userName": "alice", "request": {"challengeAnswer": code, "clientMetadata": {"loginId": lid}}, "response": {}}
     assert verify.handler(ev, None)["response"]["answerCorrect"] is False

@@ -119,12 +119,27 @@ Resources:
       Handler: cognito_triggers.create.app.handler
       Environment:
         Variables:
+          MAILER_FUNCTION: !Ref MailerFunction
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthTable
+        - LambdaInvokePolicy:
+            FunctionName: !Ref MailerFunction
+
+  MailerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub attendance-${Env}-mailer
+      Handler: mailer_worker.app.handler
+      Timeout: 20
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0     # never double-send an OTP
+      Environment:
+        Variables:
           SMTP_USER_PARAM: !Ref SmtpUserParam
           SMTP_PASS_PARAM: !Ref SmtpPassParam
           SENDER_NAME: !Ref SenderName
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref AuthTable
         - Statement:
             - Effect: Allow
               Action: ssm:GetParameter

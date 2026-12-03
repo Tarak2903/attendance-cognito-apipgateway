@@ -4,6 +4,7 @@ Credentials: Gmail address + Google *App Password* in SSM Parameter Store
 (names passed through SMTP_USER_PARAM / SMTP_PASS_PARAM env vars).
 """
 import os
+import json
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -47,3 +48,12 @@ def send_otp(to_address, code, minutes=5):
 def mask_email(address):
     name, _, domain = (address or "").partition("@")
     return f"{name[:1]}***@{domain}" if domain else "***"
+
+
+def send_otp_async(to_address, code):
+    """Fire-and-forget: hand the email to the mailer Lambda so the Cognito trigger returns fast."""
+    boto3.client("lambda").invoke(
+        FunctionName=os.environ["MAILER_FUNCTION"],
+        InvocationType="Event",
+        Payload=json.dumps({"to": to_address, "code": code}).encode(),
+    )

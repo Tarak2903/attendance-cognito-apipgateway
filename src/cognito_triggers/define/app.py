@@ -2,6 +2,10 @@
 
 Flow: [] -> CUSTOM_CHALLENGE (OTP emailed) -> correct answer => tokens.
 Wrong answer re-issues the challenge until MAX_ATTEMPTS failures, then the auth fails.
+
+Note: Cognito does NOT pass ClientMetadata to Define/Create on the first InitiateAuth call
+(verified in dev), only with RespondToAuthChallenge. The password-proof gate therefore lives in
+VerifyAuthChallengeResponse.
 """
 MAX_ATTEMPTS = 3
 
