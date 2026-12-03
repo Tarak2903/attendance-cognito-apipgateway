@@ -15,6 +15,15 @@ Parameters:
   SenderName:
     Type: String
     Default: Attendance System
+  MarkAttendanceFunctionArn:
+    Type: String
+    Description: Teammate's Lambda (cross-account) behind POST /attendance
+  GetHistoryFunctionArn:
+    Type: String
+    Description: Teammate's Lambda (cross-account) behind GET /attendance/history
+  CorsPreflightFunctionArn:
+    Type: String
+    Description: Teammate's Lambda (cross-account) behind OPTIONS /attendance and /attendance/history
   AllowedOrigin:
     Type: String
     Default: "'*'"
@@ -186,10 +195,220 @@ Resources:
     Properties:
       Name: !Sub attendance-auth-${Env}
       StageName: !Ref Env
-      Cors:
-        AllowOrigin: !Ref AllowedOrigin
-        AllowHeaders: "'Content-Type,Authorization'"
-        AllowMethods: "'GET,POST,OPTIONS'"
+      # Complete OpenAPI definition. (SAM does not merge Lambda events into an inline
+      # DefinitionBody, so every route is declared here.)
+      # /auth/*, /me      -> this repo's Lambdas
+      # /attendance*      -> teammate's Lambdas in THEIR account, Lambda proxy (INTEGRATION.md)
+      # JWT authorizer protects data routes; OPTIONS is deliberately unauthenticated.
+      DefinitionBody:
+        swagger: "2.0"
+        info:
+          title: attendance-api
+          version: "1.0"
+        paths:
+          /auth/login:
+            post:
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AuthLoginFunction.Arn}/invocations
+            options:
+              responses:
+                "200":
+                  description: CORS preflight
+                  headers:
+                    Access-Control-Allow-Origin: {type: string}
+                    Access-Control-Allow-Headers: {type: string}
+                    Access-Control-Allow-Methods: {type: string}
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: '{"statusCode": 200}'
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+          /auth/challenge:
+            post:
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AuthChallengeFunction.Arn}/invocations
+            options:
+              responses:
+                "200":
+                  description: CORS preflight
+                  headers:
+                    Access-Control-Allow-Origin: {type: string}
+                    Access-Control-Allow-Headers: {type: string}
+                    Access-Control-Allow-Methods: {type: string}
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: '{"statusCode": 200}'
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+          /auth/mfa/totp/setup:
+            post:
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AuthTotpSetupFunction.Arn}/invocations
+            options:
+              responses:
+                "200":
+                  description: CORS preflight
+                  headers:
+                    Access-Control-Allow-Origin: {type: string}
+                    Access-Control-Allow-Headers: {type: string}
+                    Access-Control-Allow-Methods: {type: string}
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: '{"statusCode": 200}'
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+          /auth/refresh:
+            post:
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AuthRefreshFunction.Arn}/invocations
+            options:
+              responses:
+                "200":
+                  description: CORS preflight
+                  headers:
+                    Access-Control-Allow-Origin: {type: string}
+                    Access-Control-Allow-Headers: {type: string}
+                    Access-Control-Allow-Methods: {type: string}
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: '{"statusCode": 200}'
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+          /auth/logout:
+            post:
+              security:
+                - JwtAuthorizer: []
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AuthLogoutFunction.Arn}/invocations
+            options:
+              responses:
+                "200":
+                  description: CORS preflight
+                  headers:
+                    Access-Control-Allow-Origin: {type: string}
+                    Access-Control-Allow-Headers: {type: string}
+                    Access-Control-Allow-Methods: {type: string}
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: '{"statusCode": 200}'
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+          /me:
+            get:
+              security:
+                - JwtAuthorizer: []
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MeFunction.Arn}/invocations
+            options:
+              responses:
+                "200":
+                  description: CORS preflight
+                  headers:
+                    Access-Control-Allow-Origin: {type: string}
+                    Access-Control-Allow-Headers: {type: string}
+                    Access-Control-Allow-Methods: {type: string}
+              x-amazon-apigateway-integration:
+                type: mock
+                requestTemplates:
+                  application/json: '{"statusCode": 200}'
+                responses:
+                  default:
+                    statusCode: "200"
+                    responseParameters:
+                      method.response.header.Access-Control-Allow-Origin: !Ref AllowedOrigin
+                      method.response.header.Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+                      method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+          /attendance:
+            post:
+              security:
+                - JwtAuthorizer: []
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MarkAttendanceFunctionArn}/invocations
+            options:
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${CorsPreflightFunctionArn}/invocations
+          /attendance/history:
+            get:
+              security:
+                - JwtAuthorizer: []
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetHistoryFunctionArn}/invocations
+            options:
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${CorsPreflightFunctionArn}/invocations
+      # Errors produced by API Gateway itself (authorizer 401/403, throttling...) never reach a
+      # Lambda, so they need CORS headers here or the browser hides them from the UI.
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Ref AllowedOrigin
+              Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Ref AllowedOrigin
+              Access-Control-Allow-Headers: "'Content-Type,Authorization'"
       MethodSettings:
         - HttpMethod: "*"
           ResourcePath: "/*"
@@ -232,13 +451,6 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AuthTable
-      Events:
-        Login:
-          Type: Api
-          Properties:
-            RestApiId: !Ref AuthApi
-            Path: /auth/login
-            Method: post
 
   AuthChallengeFunction:
     Type: AWS::Serverless::Function
@@ -252,13 +464,6 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AuthTable
-      Events:
-        Challenge:
-          Type: Api
-          Properties:
-            RestApiId: !Ref AuthApi
-            Path: /auth/challenge
-            Method: post
 
   AuthTotpSetupFunction:
     Type: AWS::Serverless::Function
@@ -268,13 +473,6 @@ Resources:
       Environment:
         Variables:
           CLIENT_ID: !Ref UserPoolClient
-      Events:
-        TotpSetup:
-          Type: Api
-          Properties:
-            RestApiId: !Ref AuthApi
-            Path: /auth/mfa/totp/setup
-            Method: post
 
   AuthRefreshFunction:
     Type: AWS::Serverless::Function
@@ -284,43 +482,66 @@ Resources:
       Environment:
         Variables:
           CLIENT_ID: !Ref UserPoolClient
-      Events:
-        Refresh:
-          Type: Api
-          Properties:
-            RestApiId: !Ref AuthApi
-            Path: /auth/refresh
-            Method: post
 
   AuthLogoutFunction:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub attendance-${Env}-auth-logout
       Handler: auth_logout.app.handler
-      Events:
-        Logout:
-          Type: Api
-          Properties:
-            RestApiId: !Ref AuthApi
-            Path: /auth/logout
-            Method: post
-            Auth:
-              Authorizer: JwtAuthorizer
 
   MeFunction:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub attendance-${Env}-me
       Handler: me.app.handler
-      Events:
-        Me:
-          Type: Api
-          Properties:
-            RestApiId: !Ref AuthApi
-            Path: /me
-            Method: get
-            Auth:
-              Authorizer: JwtAuthorizer
+
+  AuthLoginFunctionApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthLoginFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${AuthApi}/*/POST/auth/login
+
+  AuthChallengeFunctionApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthChallengeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${AuthApi}/*/POST/auth/challenge
+
+  AuthTotpSetupFunctionApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthTotpSetupFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${AuthApi}/*/POST/auth/mfa/totp/setup
+
+  AuthRefreshFunctionApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthRefreshFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${AuthApi}/*/POST/auth/refresh
+
+  AuthLogoutFunctionApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthLogoutFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${AuthApi}/*/POST/auth/logout
+
+  MeFunctionApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref MeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${AuthApi}/*/GET/me
 
   # Keep logs cheap: 14-day retention (log groups pre-created so retention applies)
   DefineLogGroup:
@@ -342,6 +563,9 @@ Resources:
 Outputs:
   ApiUrl:
     Value: !Sub https://${AuthApi}.execute-api.${AWS::Region}.amazonaws.com/${Env}
+  RestApiId:
+    Description: Send to teammate (their resource policy is scoped to this API id)
+    Value: !Ref AuthApi
   UserPoolId:
     Value: !Ref UserPool
   UserPoolClientId:
