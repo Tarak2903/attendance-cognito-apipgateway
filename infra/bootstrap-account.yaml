@@ -48,17 +48,47 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              # Everything below is scoped to THIS environment's resources, so the dev role
+              # cannot modify prod's stack/functions/table (and vice versa).
+              - Effect: Allow
+                Action: cloudformation:*
+                Resource:
+                  - !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/attendance-auth-${Env}/*
+                  - !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aws-sam-cli-managed-default/*
+                  - !Sub arn:aws:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
               - Effect: Allow
                 Action:
-                  - cloudformation:*
-                  - s3:*
-                  - lambda:*
-                  - apigateway:*
-                  - cognito-idp:*
-                  - dynamodb:*
-                  - logs:*
-                  - ssm:GetParameter
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:ValidateTemplate
+                  - cloudformation:ListStacks
                 Resource: "*"
+              - Effect: Allow
+                Action: s3:*          # SAM's managed artifact bucket only
+                Resource:
+                  - arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*
+                  - arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*/*
+              - Effect: Allow
+                Action: lambda:*
+                Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:attendance-${Env}-*
+              - Effect: Allow
+                Action: dynamodb:*
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/attendance-auth-${Env}
+              - Effect: Allow
+                Action: logs:*
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/attendance-${Env}-*
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/attendance/${Env}/*
+              # API Gateway / Cognito ids are generated, so they cannot be scoped by name.
+              - Effect: Allow
+                Action: apigateway:*
+                Resource:
+                  - !Sub arn:aws:apigateway:${AWS::Region}::/restapis
+                  - !Sub arn:aws:apigateway:${AWS::Region}::/restapis/*
+                  - !Sub arn:aws:apigateway:${AWS::Region}::/tags/*
+              - Effect: Allow
+                Action: cognito-idp:*
+                Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
               - Effect: Allow
                 Action:
                   - iam:CreateRole
@@ -72,7 +102,7 @@ Resources:
                   - iam:GetRolePolicy
                   - iam:TagRole
                   - iam:UntagRole
-                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/attendance-auth-*
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/attendance-auth-${Env}-*
 
 Outputs:
   DeployRoleArn:
